@@ -1,6 +1,8 @@
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
+
+# Paleta comuna: #185FA5 / #378ADD / #A8C9E8 / #E8EEF5
 from utils.state import page_header, kpi_card, kpi_row
 from data.excel_loader import load_monetar
 from utils.data_loader import sursa_badge
@@ -13,7 +15,7 @@ def render():
         "Sectorul Monetar",
         "Inflatie, rezerve, credite, depozite · 2007–2025",
         "BNM",
-        "pink"
+        "blue"
     )
 
     result = load_monetar()
@@ -63,19 +65,19 @@ def render():
         kpi_card("Active oficiale de rezervă",
                  f"{rez_val:,.1f}" if rez_val else "N/A", rez_unit,
                  f"{rez_var:+.1f}% vs {an_prev}" if rez_var else "",
-                 rez_var and rez_var > 0, "pink"),
+                 rez_var and rez_var > 0, "blue"),
         kpi_card("IPC sfarsit an",
                  f"{ipc_val:.1f}" if ipc_val else "N/A", "%",
                  f"inflatie la sfarsit de an {an_last}",
-                 ipc_val and ipc_val < 10, "pink"),
+                 ipc_val and ipc_val < 10, "blue"),
         kpi_card("IPC medie anuala (BNS)",
                  f"{ipc_mediu_last:.1f}" if ipc_mediu_last else "N/A", "%",
                  f"medie {int(df_tna.iloc[-1]['an']) if has_ipc_mediu else ''}",
-                 ipc_mediu_last and ipc_mediu_last < 105, "pink"),
+                 ipc_mediu_last and ipc_mediu_last < 105, "blue"),
         kpi_card("MO (Bani lichizi în circulație)",
                  f"{baza_val:,.0f}" if baza_val else "N/A", "mil. lei",
                  f"depozite totale: {dep_val/1000:,.1f} mld." if dep_val else "",
-                 True, "pink"),
+                 True, "blue"),
     ])
 
     def _layout(h=280, legend=False):
@@ -84,8 +86,8 @@ def render():
             font=dict(family="IBM Plex Sans", size=11, color="#444441"),
             margin=dict(l=10, r=10, t=10, b=10),
             showlegend=legend,
-            xaxis=dict(showgrid=False, linecolor="#e8e4dc", tickfont=dict(size=10)),
-            yaxis=dict(gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False),
+            xaxis=dict(showgrid=False, linecolor="#E8EEF5", tickfont=dict(size=10)),
+            yaxis=dict(gridcolor="#E8EEF5", tickfont=dict(size=10), zeroline=False),
         )
         if legend:
             d["legend"] = dict(orientation="h", y=1.05, x=0,
@@ -110,10 +112,10 @@ def render():
                 ani_tna     = df_tna["an"].astype(str).tolist()
                 ipc_vals_an = (df_tna["ipc_mediu"] - 100).tolist()
                 colors_m = [
-                    "#1D9E75" if v > 20 else
-                    "#1D9E75" if v > 10 else
-                    "#1D9E75" if v > 5  else
-                    "#1D9E75"
+                    "#185FA5" if v > 20 else
+                    "#185FA5" if v > 10 else
+                    "#185FA5" if v > 5  else
+                    "#185FA5"
                     for v in ipc_vals_an
                 ]
                 fig_ipc_m = go.Figure(go.Bar(
@@ -124,11 +126,11 @@ def render():
                     textfont=dict(size=9, color="#444441"),
                     hovertemplate="<b>%{x}</b>: IPC mediu %{y:.2f}%<extra></extra>",
                 ))
-                # fig_ipc_m.add_hline(y=5.0, line_dash="dot", line_color="#1D9E75",
+                # fig_ipc_m.add_hline(y=5.0, line_dash="dot", line_color="#185FA5",
                 #                     line_width=1.2, annotation_text="Tinta 5%",
                 #                     annotation_font_size=9)
                 fig_ipc_m.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10),
+                    gridcolor="#E8EEF5", tickfont=dict(size=10),
                     title="%", range=[0, max(ipc_vals_an) * 1.15],
                 )})
                 st.plotly_chart(fig_ipc_m, use_container_width=True,
@@ -151,10 +153,10 @@ def render():
                 years_ipc = df_ipc["an"].astype(str).tolist()
                 vals_ipc  = df_ipc["ipc_sfarsit_an"].tolist()
                 colors_ipc = [
-                    "#1D9E75" if v > 20 else
-                    "#1D9E75" if v > 10 else
-                    "#1D9E75" if v > 5  else
-                    "#1D9E75"
+                    "#185FA5" if v > 20 else
+                    "#185FA5" if v > 10 else
+                    "#185FA5" if v > 5  else
+                    "#185FA5"
                     for v in vals_ipc
                 ]
                 fig2 = go.Figure(go.Bar(
@@ -165,11 +167,11 @@ def render():
                     textfont=dict(size=9, color="#444441"),
                     hovertemplate="<b>%{x}</b>: %{y:.2f}%<extra></extra>",
                 ))
-                # fig2.add_hline(y=5.0, line_dash="dot", line_color="#1D9E75",
+                # fig2.add_hline(y=5.0, line_dash="dot", line_color="#185FA5",
                 #                line_width=1.2, annotation_text="Tinta 5%",
                 #                annotation_font_size=9)
                 fig2.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10), title="%"
+                    gridcolor="#E8EEF5", tickfont=dict(size=10), title="%"
                 )})
                 st.plotly_chart(fig2, use_container_width=True,
                                 config={"displayModeBar": False})
@@ -187,7 +189,7 @@ def render():
                     hovertemplate=f"<b>%{{x}}</b>: %{{y:,.0f}} {rez_unit}<extra></extra>",
                 ))
                 fig3.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10),
+                    gridcolor="#E8EEF5", tickfont=dict(size=10),
                     zeroline=False, title=rez_unit
                 )})
                 st.plotly_chart(fig3, use_container_width=True,
@@ -198,16 +200,16 @@ def render():
             st.markdown('<div class="chart-card"><div class="chart-card-title">Active oficiale de rezerva, variatie anuala (%)</div>', unsafe_allow_html=True)
             if rez_col in df.columns:
                 rez_pct    = (df[rez_col].pct_change() * 100).round(2)
-                colors_rez = ["#1D9E75" if v >= 0 else "#E24B4A"
+                colors_rez = ["#185FA5" if v >= 0 else "#A8C9E8"
                               for v in rez_pct.fillna(0)]
                 fig4 = go.Figure(go.Bar(
                     x=YEARS_STR, y=rez_pct.tolist(),
                     marker_color=colors_rez, opacity=0.85,
                     hovertemplate="<b>%{x}</b>: %{y:+.2f}%<extra></extra>",
                 ))
-                fig4.add_hline(y=0, line_color="#e8e4dc", line_width=1)
+                fig4.add_hline(y=0, line_color="#E8EEF5", line_width=1)
                 fig4.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10), title="%"
+                    gridcolor="#E8EEF5", tickfont=dict(size=10), title="%"
                 )})
                 st.plotly_chart(fig4, use_container_width=True,
                                 config={"displayModeBar": False})
@@ -249,12 +251,12 @@ def render():
                 fig5 = go.Figure(go.Scatter(
                     x=YEARS_STR, y=df[mo_col].tolist(),
                     mode="lines+markers",
-                    line=dict(color="#854F0B", width=2.5), marker=dict(size=6),
-                    fill="tozeroy", fillcolor="rgba(133,79,11,0.08)",
+                    line=dict(color="#185FA5", width=2.5), marker=dict(size=6),
+                    fill="tozeroy", fillcolor="rgba(24,95,165,0.08)",
                     hovertemplate="<b>%{x}</b>: %{y:,.0f} mil. lei<extra></extra>",
                 ))
                 fig5.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10),
+                    gridcolor="#E8EEF5", tickfont=dict(size=10),
                     zeroline=False, title="mil. lei"
                 )})
                 st.plotly_chart(fig5, use_container_width=True,
@@ -267,12 +269,12 @@ def render():
                 fig6 = go.Figure(go.Scatter(
                     x=YEARS_STR, y=df[dep_col].tolist(),
                     mode="lines+markers",
-                    line=dict(color="#534AB7", width=2.5), marker=dict(size=6),
-                    fill="tozeroy", fillcolor="rgba(83,74,183,0.08)",
+                    line=dict(color="#378ADD", width=2.5), marker=dict(size=6),
+                    fill="tozeroy", fillcolor="rgba(55,138,221,0.08)",
                     hovertemplate="<b>%{x}</b>: %{y:,.0f} mil. lei<extra></extra>",
                 ))
                 fig6.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10),
+                    gridcolor="#E8EEF5", tickfont=dict(size=10),
                     zeroline=False, title="mil. lei"
                 )})
                 st.plotly_chart(fig6, use_container_width=True,
@@ -302,8 +304,8 @@ def render():
             fig_dep = go.Figure()
             for col_k, name, color in [
                 ("depozite_vedere_mn_mil_lei", "La vedere MN (Monedă națională)",  "#185FA5"),
-                ("depozite_termen_mn_mil_lei", "La termen MN",  "#534AB7"),
-                ("depozite_valuta_mil_lei",    "In valuta",     "#854F0B"),
+                ("depozite_termen_mn_mil_lei", "La termen MN",  "#378ADD"),
+                ("depozite_valuta_mil_lei",    "In valuta",     "#185FA5"),
             ]:
                 if col_k in df.columns:
                     fig_dep.add_trace(go.Bar(
@@ -326,7 +328,7 @@ def render():
                 ))
             fig_dep.update_layout(**{
                 **_layout(320, legend=True), "barmode": "stack",
-                "yaxis": dict(gridcolor="#f1efe8", tickfont=dict(size=10),
+                "yaxis": dict(gridcolor="#E8EEF5", tickfont=dict(size=10),
                               zeroline=False, title="mil. lei"),
             })
             st.plotly_chart(fig_dep, use_container_width=True, config={"displayModeBar": False})
@@ -336,7 +338,7 @@ def render():
             st.markdown('<div class="chart-card"><div class="chart-card-title">Depozite totale, variatie anuala (%)</div>', unsafe_allow_html=True)
             if "depozite_total_mil_lei" in df.columns:
                 var_dep = (df["depozite_total_mil_lei"].pct_change() * 100).round(2)
-                c_dep   = ["#1D9E75" if v >= 0 else "#E24B4A" for v in var_dep.fillna(0)]
+                c_dep   = ["#185FA5" if v >= 0 else "#A8C9E8" for v in var_dep.fillna(0)]
                 fig_vd  = go.Figure(go.Bar(
                     x=YEARS_STR, y=var_dep.tolist(),
                     marker_color=c_dep, opacity=0.85,
@@ -345,9 +347,9 @@ def render():
                     textfont=dict(size=9, color="#444441"),
                     hovertemplate="<b>%{x}</b>: %{y:+.2f}%<extra></extra>",
                 ))
-                fig_vd.add_hline(y=0, line_color="#e8e4dc", line_width=1)
+                fig_vd.add_hline(y=0, line_color="#E8EEF5", line_width=1)
                 fig_vd.update_layout(**{**_layout(320), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10), title="%"
+                    gridcolor="#E8EEF5", tickfont=dict(size=10), title="%"
                 )})
                 st.plotly_chart(fig_vd, use_container_width=True, config={"displayModeBar": False})
             # st.markdown('<div class="chart-source">Calcule: BNM</div></div>', unsafe_allow_html=True)
@@ -359,8 +361,8 @@ def render():
             fig_dpct = go.Figure()
             for col_k, name, color in [
                 ("depozite_vedere_mn_mil_lei", "La vedere MN",  "#185FA5"),
-                ("depozite_termen_mn_mil_lei", "La termen MN",  "#534AB7"),
-                ("depozite_valuta_mil_lei",    "In valuta",     "#854F0B"),
+                ("depozite_termen_mn_mil_lei", "La termen MN",  "#378ADD"),
+                ("depozite_valuta_mil_lei",    "In valuta",     "#185FA5"),
             ]:
                 pct = (df[col_k] / df["depozite_total_mil_lei"] * 100).round(1).tolist()
                 fig_dpct.add_trace(go.Bar(
@@ -393,7 +395,7 @@ def render():
                     ),
 
                     "yaxis": dict(
-                        gridcolor="#f1efe8",
+                        gridcolor="#E8EEF5",
                         tickfont=dict(size=10),
                         title="%",
                         ticksuffix="%",
@@ -444,7 +446,7 @@ def render():
                 fig_cr.add_trace(go.Bar(
                     name="Pers. fizice", x=YEARS_STR,
                     y=df["credite_fizice_mil_lei"].tolist(),
-                    marker_color="#5FC8EE", opacity=0.85,
+                    marker_color="#378ADD", opacity=0.85,
                     hovertemplate="<b>%{x}</b> Fizice: %{y:,.0f}<extra></extra>",
                 ))
             if "credite_total_mil_lei" in df.columns:
@@ -461,7 +463,7 @@ def render():
                 ))
             fig_cr.update_layout(**{
                 **_layout(320, legend=True), "barmode": "stack",
-                "yaxis": dict(gridcolor="#f1efe8", tickfont=dict(size=10),
+                "yaxis": dict(gridcolor="#E8EEF5", tickfont=dict(size=10),
                               zeroline=False, title="mil. lei"),
             })
             st.plotly_chart(fig_cr, use_container_width=True, config={"displayModeBar": False})
@@ -471,9 +473,9 @@ def render():
             st.markdown('<div class="chart-card"><div class="chart-card-title">Creditele noi acordate persoanelor fizice (mil. lei)</div>', unsafe_allow_html=True)
             fig_crf = go.Figure()
             for col_k, name, color in [
-                ("credite_consum_mil_lei",  "Consum",       "#5FC8EE"),
+                ("credite_consum_mil_lei",  "Consum",       "#378ADD"),
                 ("credite_imobil_mil_lei",  "Imobil",       "#185FA5"),
-                ("credite_alte_mil_lei",    "Alte scopuri", "#888780"),
+                ("credite_alte_mil_lei",    "Alte scopuri", "#A8C9E8"),
             ]:
                 if col_k in df.columns:
                     fig_crf.add_trace(go.Bar(
@@ -484,7 +486,7 @@ def render():
                     ))
             fig_crf.update_layout(**{
                 **_layout(320, legend=True), "barmode": "stack",
-                "yaxis": dict(gridcolor="#f1efe8", tickfont=dict(size=10),
+                "yaxis": dict(gridcolor="#E8EEF5", tickfont=dict(size=10),
                               zeroline=False, title="mil. lei"),
             })
             st.plotly_chart(fig_crf, use_container_width=True, config={"displayModeBar": False})
@@ -495,15 +497,15 @@ def render():
             st.markdown('<div class="chart-card"><div class="chart-card-title">Creditele noi acordate persoanelor juridice, variatie anuala (%)</div>', unsafe_allow_html=True)
             if "credite_juridice_mil_lei" in df.columns:
                 var_j = (df["credite_juridice_mil_lei"].pct_change() * 100).round(2)
-                c_j   = ["#1D9E75" if v >= 0 else "#E24B4A" for v in var_j.fillna(0)]
+                c_j   = ["#185FA5" if v >= 0 else "#A8C9E8" for v in var_j.fillna(0)]
                 fig_vj = go.Figure(go.Bar(
                     x=YEARS_STR, y=var_j.tolist(),
                     marker_color=c_j, opacity=0.85,
                     hovertemplate="<b>%{x}</b>: %{y:+.2f}%<extra></extra>",
                 ))
-                fig_vj.add_hline(y=0, line_color="#e8e4dc", line_width=1)
+                fig_vj.add_hline(y=0, line_color="#E8EEF5", line_width=1)
                 fig_vj.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10), title="%"
+                    gridcolor="#E8EEF5", tickfont=dict(size=10), title="%"
                 )})
                 st.plotly_chart(fig_vj, use_container_width=True, config={"displayModeBar": False})
             # st.markdown('<div class="chart-source">Calcule: BNM</div></div>', unsafe_allow_html=True)
@@ -512,15 +514,15 @@ def render():
             st.markdown('<div class="chart-card"><div class="chart-card-title">Creditele noi acordate persoanelor fizice, variatie anuala (%)</div>', unsafe_allow_html=True)
             if "credite_fizice_mil_lei" in df.columns:
                 var_f = (df["credite_fizice_mil_lei"].pct_change() * 100).round(2)
-                c_f   = ["#1D9E75" if v >= 0 else "#E24B4A" for v in var_f.fillna(0)]
+                c_f   = ["#185FA5" if v >= 0 else "#A8C9E8" for v in var_f.fillna(0)]
                 fig_vf = go.Figure(go.Bar(
                     x=YEARS_STR, y=var_f.tolist(),
                     marker_color=c_f, opacity=0.85,
                     hovertemplate="<b>%{x}</b>: %{y:+.2f}%<extra></extra>",
                 ))
-                fig_vf.add_hline(y=0, line_color="#e8e4dc", line_width=1)
+                fig_vf.add_hline(y=0, line_color="#E8EEF5", line_width=1)
                 fig_vf.update_layout(**{**_layout(), "yaxis": dict(
-                    gridcolor="#f1efe8", tickfont=dict(size=10), title="%"
+                    gridcolor="#E8EEF5", tickfont=dict(size=10), title="%"
                 )})
                 st.plotly_chart(fig_vf, use_container_width=True, config={"displayModeBar": False})
             # st.markdown('<div class="chart-source">Calcule: BNM</div></div>', unsafe_allow_html=True)
@@ -532,19 +534,19 @@ def render():
             fig_dt.add_trace(go.Bar(
                 name="De la juridice", x=YEARS_STR,
                 y=df["depozite_termen_juridice_mil_lei"].tolist(),
-                marker_color="#1D9E75", opacity=0.88,
+                marker_color="#185FA5", opacity=0.88,
                 hovertemplate="<b>%{x}</b> Juridice: %{y:,.0f}<extra></extra>",
             ))
         if "depozite_termen_fizice_mil_lei" in df.columns:
             fig_dt.add_trace(go.Bar(
                 name="De la fizice", x=YEARS_STR,
                 y=df["depozite_termen_fizice_mil_lei"].tolist(),
-                marker_color="#0F6E56", opacity=0.80,
+                marker_color="#378ADD", opacity=0.80,
                 hovertemplate="<b>%{x}</b> Fizice: %{y:,.0f}<extra></extra>",
             ))
         fig_dt.update_layout(**{
             **_layout(280, legend=True), "barmode": "stack",
-            "yaxis": dict(gridcolor="#f1efe8", tickfont=dict(size=10),
+            "yaxis": dict(gridcolor="#E8EEF5", tickfont=dict(size=10),
                           zeroline=False, title="mil. lei"),
         })
         st.plotly_chart(fig_dt, use_container_width=True, config={"displayModeBar": False})
