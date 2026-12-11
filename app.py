@@ -23,13 +23,13 @@ inject_styles()
 init_state()
 
 PAGES = {
-    "Indicatorii MacroEconomici": {"icon": "", "module": page_overview,  "color": "#185FA5"},
+    "Indicatorii Macroeconomici": {"icon": "", "module": page_overview,  "color": "#185FA5"},
     "Sectorul Real":              {"icon": "", "module": page_real,      "color": "#1D9E75"},
     "Sectorul Extern":            {"icon": "", "module": page_extern,    "color": "#534AB7"},
     "Sectorul Monetar":           {"icon": "", "module": page_monetar,   "color": "#993556"},
     "Sectorul Public":            {"icon": "", "module": page_public,    "color": "#854F0B"},
     "Sectorul Social":            {"icon": "", "module": page_social,    "color": "#0F6E56"},
-    #   "Surse & API":                {"icon": "", "module": page_surse,    "color": "#444441"},
+    "Surse":                {"icon": "", "module": page_surse,    "color": "#444441"},
 }
 
 with st.sidebar:
@@ -71,5 +71,5 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
-current = st.session_state.get("current_page", "Indicatorii MacroEconomici")
+current = st.session_state.get("current_page", "Indicatorii Macroeconomici")
 PAGES[current]["module"].render()
