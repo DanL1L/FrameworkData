@@ -2,7 +2,7 @@ import streamlit as st
 
 def init_state():
     defaults = {
-        "current_page": "Indicatorii MacroEconomici",
+        "current_page": "Indicatorii Macroeconomici",
         "uploaded_file": None,
         "year_range": (2019, 2024),
         "freq": "Anual",

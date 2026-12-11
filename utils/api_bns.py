@@ -120,7 +120,7 @@ def get_pib_sinteza(ani: list = None) -> dict:
 
     # ── Tentativa 2: POST direct pe TNA01.px ─────────────────────────────────
     try:
-        query = _QUERY_PIB_SINTEZA.copy()
+        query = json.loads(json.dumps(_QUERY_PIB_SINTEZA))
         query["query"][1]["selection"]["values"] = ani
 
         r = requests.post(
@@ -145,7 +145,7 @@ def get_pib_sinteza(ani: list = None) -> dict:
     df = _fallback_pib_sinteza(ani)
     return {
         "data": df,
-        "sursa": "BNS ",
+        "sursa": "BNS — fallback istoric",
         "live": False,
         "eroare": "API BNS indisponibil ",
     }
@@ -186,7 +186,7 @@ def _parse_pxweb_sinteza(data: dict) -> pd.DataFrame | None:
         rename = {}
         for c in pivot.columns:
             cl = str(c).lower()
-            if "an" in cl or "year" in cl:
+            if c == an_col:
                 rename[c] = "an"
             elif "locuitor" in cl or "capita" in cl or "loc" in cl:
                 rename[c] = "pib_pc_usd"
@@ -358,3 +358,148 @@ def test_bns() -> dict:
     except Exception as e:
         return {"status": "error", "msg": str(e),
                 "ts": datetime.now().strftime("%H:%M:%S")}
+
+
+
+# ============================================================
+# IPC MEDIU ANUAL — PRE010100
+# ============================================================
+import unicodedata
+from urllib.parse import quote
+
+IPC_SAVED_QUERY = "https://statbank.statistica.md:443/PxWeb/sq/852f0b30-7a1e-46e9-ba90-d66e445705de"
+IPC_TABLE_ID = "PRE010100"
+IPC_API_URL = (
+    "https://statbank.statistica.md:443/PxWeb/api/v1/ro/"
+    "40%20Statistica%20economica/05%20PRE/PRE010/"
+    "serii%20anuale/PRE010100.px"
+)
+
+
+def _normalizeaza_bns(text):
+    return ''.join(c for c in unicodedata.normalize('NFKD', str(text))
+                   if not unicodedata.combining(c)).lower().strip()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _ipc_metadata():
+    r = requests.get(IPC_API_URL, headers=HEADERS, timeout=TIMEOUT)
+    r.raise_for_status()
+    return r.json()['variables']
+
+
+def _ipc_dataframe(payload, year_var, an_start):
+    columns = payload['columns']
+    dims = [c for c in columns if c.get('type') != 'c']
+    pos = next(i for i, c in enumerate(dims) if c['code'] == year_var['code'])
+    years = dict(zip(map(str, year_var['values']), year_var['valueTexts']))
+    rows = [(years.get(str(row['key'][pos]), row['key'][pos]), row['values'][0])
+            for row in payload['data']]
+    df = pd.DataFrame(rows, columns=['an', 'ipc_mediu'])
+    df['an'] = pd.to_numeric(df['an'], errors='coerce')
+    df['ipc_mediu'] = pd.to_numeric(df['ipc_mediu'].astype(str).str.replace(',', '.', regex=False), errors='coerce')
+    df = df.dropna().loc[lambda x: x['an'] >= an_start].sort_values('an').reset_index(drop=True)
+    if df.empty or df['an'].duplicated().any():
+        raise ValueError('Serie IPC vida sau ani duplicati.')
+    df['an'] = df['an'].astype(int)
+    df['inflatie_medie'] = (df['ipc_mediu'] - 100).round(2)
+    return df
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_ipc_mediu_anual(an_start=2019):
+    url = IPC_API_URL
+    etapa = 'GET metadata'
+    try:
+        variables = _ipc_metadata()
+        etapa = 'Selectie IPC si ani'
+        year = next(v for v in variables if any(_normalizeaza_bns(v.get(k, '')) in ('an', 'ani', 'year', 'years') for k in ('code', 'text')))
+        matches = [(v, code) for v in variables for code, label in zip(v['values'], v['valueTexts'])
+                   if 'indicele preturilor de consum' in _normalizeaza_bns(label) or _normalizeaza_bns(label) == 'ipc']
+        if len(matches) != 1:
+            raise ValueError(f'Selectie IPC ambigua sau absenta: {len(matches)} potriviri')
+        indicator, ipc_code = matches[0]
+        years = [code for code, label in zip(year['values'], year['valueTexts'])
+                 if str(label).strip().isdigit() and int(label) >= an_start]
+        if not years:
+            raise ValueError('Nu exista ani disponibili.')
+        query = {'query': [], 'response': {'format': 'json'}}
+        for var in variables:
+            if var['code'] == year['code']:
+                values = years
+            elif var['code'] == indicator['code']:
+                values = [ipc_code]
+            elif len(var['values']) == 1:
+                values = var['values']
+            else:
+                raise ValueError(f'Dimensiune suplimentara nespecificata: {var["code"]}')
+            query['query'].append({'code': var['code'], 'selection': {'filter': 'item', 'values': values}})
+        etapa = 'POST date IPC'
+        r = requests.post(url, headers=HEADERS, json=query, timeout=TIMEOUT)
+        r.raise_for_status()
+        etapa = 'Procesare JSON'
+        df = _ipc_dataframe(r.json(), year, an_start)
+        return {'data': df, 'live': True, 'sursa': 'BNS — PRE010100', 'url': url,
+                'ts': datetime.now().strftime('%d.%m.%Y %H:%M:%S'), 'eroare': None}
+    except Exception as exc:
+        detail = str(exc)
+        if isinstance(exc, requests.HTTPError) and exc.response is not None:
+            detail += ' | BNS: ' + exc.response.text[:500]
+            if exc.response.status_code == 429:
+                detail += ' | Limita de cereri BNS. Retry-After: ' + exc.response.headers.get('Retry-After', 'nespecificat')
+        return {'data': pd.DataFrame(columns=['an', 'ipc_mediu', 'inflatie_medie']),
+                'live': False, 'sursa': 'BNS — PRE010100', 'url': url, 'ts': None,
+                'eroare': f'{etapa}: {detail}'}
+
+
+"""Indicatori cumulativi BNS, independent de scraperul general."""
+import re
+from datetime import datetime
+import requests
+import streamlit as st
+from bs4 import BeautifulSoup
+
+BASE = 'https://statistica.gov.md/ro/statistic_indicator_details/'
+MONTHS = ('ian', 'feb', 'mar', 'apr', 'mai', 'iun', 'iul', 'aug', 'sep', 'oct', 'noi', 'dec')
+PERIOD = re.compile(r'(ian(?:uarie)?\.?\s*(?:-\s*([a-zăâîșț]+)\.?)?\s+(\d{4})\s*/\s*ian(?:uarie)?\.?\s*(?:-\s*([a-zăâîșț]+)\.?)?\s+(\d{4}))\s*,?\s*%?\s*[:|]?\s*(\d+(?:[.,]\d+)?)', re.I)
+
+
+def _parse_ytd(text):
+    text = re.sub(r'\s+', ' ', text.replace('–', '-').replace('—', '-'))
+    rows = []
+    for m in PERIOD.finditer(text):
+        period, month1, year1, month2, year2, value = m.groups()
+        a, b = (month1 or 'ian').lower()[:3], (month2 or 'ian').lower()[:3]
+        if a != b or a not in MONTHS or int(year1) - int(year2) != 1:
+            continue
+        index = float(value.replace(',', '.'))
+        rows.append((int(year1), MONTHS.index(a), period, index))
+    if not rows:
+        raise ValueError('Perioada cumulativa comparabila nu a fost identificata.')
+    return max(rows, key=lambda row: row[:2])
+
+
+def _fetch_ytd(page, title, decimals):
+    url = BASE + str(page)
+    result = dict(live=False, titlu=title, valoare='N/A', perioada='Date YTD indisponibile', indice=None, variatie=None, sursa='BNS', url=url, ts=None, eroare=None)
+    try:
+        r = requests.get(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'text/html'}, timeout=30)
+        r.raise_for_status()
+        soup = BeautifulSoup(r.content, 'html.parser')
+        _, _, period, index = _parse_ytd(soup.get_text(' ', strip=True))
+        change = round(index - 100, decimals)
+        result.update(live=True, valoare=f'{change:+.{decimals}f}%', perioada=period, indice=index, variatie=change, ts=datetime.now().strftime('%d.%m.%Y %H:%M:%S'))
+    except Exception as exc:
+        result['eroare'] = str(exc)
+    return result
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_inflatie_ytd():
+    result = _fetch_ytd(10, 'Rata inflației', 2)
+    return dict(result, ipc=result['indice'], inflatie=result['variatie'])
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_industrie_ytd():
+    return _fetch_ytd(13, 'Producția industrială', 1)
