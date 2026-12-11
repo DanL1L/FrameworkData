@@ -3,7 +3,7 @@ import plotly.graph_objects as go
 import pandas as pd
 from utils.state import page_header, kpi_card, kpi_row
 from utils.api_comert_extern import get_comert_ext_bns, get_comert_produse_bns, get_indici_comert_bns, get_comert_tari_bns
-from data.excel_loader import load_servicii
+from utils.api_bnm import get_servicii_bnm
 
 
 def render():
@@ -18,7 +18,7 @@ def render():
     res_prod   = get_comert_produse_bns()
     res_indici = get_indici_comert_bns()
     res_tari   = get_comert_tari_bns()
-    res_serv   = load_servicii()
+
 
     df_ext = res_ext["data"]
 
@@ -894,11 +894,36 @@ def render():
 
     # ── TAB 5: Servicii ──────────────────────────────────────────────────────
     with tab5:
-        df_serv = res_serv["data"]
-
+        if st.button("Actualizează datele BNM", key="reload_servicii"):
+            get_servicii_bnm.clear()
+            st.rerun()
+        res_serv = get_servicii_bnm()
+        sursa_s = "BNM – DBP17 (mil. EUR)"
+        if not res_serv["live"]:
+            st.warning(f"BNM indisponibil: {res_serv.get('eroare', '')}")
+        df_serv = res_serv["data"].copy()
+        if not df_serv.empty:
+            for c in ["an", "trim_nr", "export_servicii_mil_eur", "import_servicii_mil_eur"]:
+                df_serv[c] = pd.to_numeric(df_serv[c], errors="coerce")
+            df_serv = df_serv.dropna(subset=["an", "trim_nr", "export_servicii_mil_eur", "import_servicii_mil_eur"])
+            df_serv = df_serv[df_serv["trim_nr"].isin([1,2,3,4])].sort_values(["an", "trim_nr"])
+            df_serv["sold_servicii_mil_eur"] = df_serv["export_servicii_mil_eur"] - df_serv["import_servicii_mil_eur"]
         if df_serv.empty:
-            st.warning("Fisierul Date_Servicii.xlsx nu a putut fi citit.")
+            st.warning("Nu există date disponibile pentru servicii.")
         else:
+            df_serv_full = df_serv.copy()
+            ani = sorted(df_serv["an"].astype(int).unique())
+            c1, c2, c3 = st.columns(3)
+            an_lo = c1.selectbox("An de la", ani, key="serv_start")
+            an_hi = c2.selectbox("An până la", [a for a in ani if a >= an_lo], index=len([a for a in ani if a >= an_lo])-1, key="serv_end")
+            trim_serv = c3.selectbox("Trimestru", [0,1,2,3,4], format_func=lambda t: "Toate trimestrele" if t == 0 else f"T{t}", key="serv_trim")
+            df_serv = df_serv[df_serv["an"].between(an_lo, an_hi)]
+            if trim_serv:
+                df_serv = df_serv[df_serv["trim_nr"] == trim_serv]
+            if df_serv.empty:
+                st.info("Nu există date pentru perioada selectată.")
+                return
+            st.caption(f"Sursa: {sursa_s}")
             LABELS_S = df_serv["trim_label"].tolist()
 
             def _layout_s(h=300):
@@ -910,73 +935,74 @@ def render():
                             yaxis=dict(gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False))
 
             last_s = df_serv.iloc[-1]
-            prev_s = df_serv[df_serv["an"] == int(last_s["an"]) - 1]
+            prev_s = df_serv_full[df_serv_full["an"] == int(last_s["an"]) - 1]
             prev_s = prev_s[prev_s["trim_nr"] == last_s["trim_nr"]]
-            prev_s = prev_s.iloc[-1] if not prev_s.empty else df_serv.iloc[-2]
+            prev_s = prev_s.iloc[-1] if not prev_s.empty else None
 
-            exp_s  = last_s["export_servicii_mil_usd"]
-            imp_s  = last_s["import_servicii_mil_usd"]
-            sold_s = last_s["sold_servicii_mil_usd"]
-            exp_s_prev = prev_s["export_servicii_mil_usd"]
-            imp_s_prev = prev_s["import_servicii_mil_usd"]
+            exp_s  = last_s["export_servicii_mil_eur"]
+            imp_s  = last_s["import_servicii_mil_eur"]
+            sold_s = last_s["sold_servicii_mil_eur"]
+            exp_s_prev = prev_s["export_servicii_mil_eur"] if prev_s is not None else None
+            imp_s_prev = prev_s["import_servicii_mil_eur"] if prev_s is not None else None
             exp_var_s  = (exp_s - exp_s_prev) / exp_s_prev * 100 if exp_s_prev else None
             imp_var_s  = (imp_s - imp_s_prev) / imp_s_prev * 100 if imp_s_prev else None
 
             kpi_row([
-                kpi_card("Export servicii", f"{exp_s:,.1f}", "mil. USD",
-                         f"{exp_var_s:+.1f}% vs trim. an ant." if exp_var_s else last_s["trim_label"],
+                kpi_card("Export servicii", f"{exp_s:,.1f}", "mil. EUR",
+                         f"{exp_var_s:+.1f}% vs trim. an ant." if exp_var_s is not None else last_s["trim_label"],
                          exp_var_s is not None and exp_var_s > 0, "purple"),
-                kpi_card("Import servicii", f"{imp_s:,.1f}", "mil. USD",
-                         f"{imp_var_s:+.1f}% vs trim. an ant." if imp_var_s else "",
+                kpi_card("Import servicii", f"{imp_s:,.1f}", "mil. EUR",
+                         f"{imp_var_s:+.1f}% vs trim. an ant." if imp_var_s is not None else "",
                          imp_var_s is not None and imp_var_s < 0, "purple"),
-                kpi_card("Sold servicii", f"{sold_s:,.1f}", "mil. USD",
+                kpi_card("Sold servicii", f"{sold_s:,.1f}", "mil. EUR",
                          "excedent = pozitiv" if sold_s > 0 else "deficit",
                          sold_s > 0, "purple"),
-                kpi_card("Grad acoperire", f"{exp_s/imp_s*100:.1f}", "%",
-                         "export / import servicii", exp_s/imp_s > 1, "purple"),
+                kpi_card("Grad acoperire", f"{exp_s/imp_s*100:.1f}" if imp_s else "N/A", "%",
+                         "export / import servicii", bool(imp_s and exp_s/imp_s > 1), "purple"),
             ])
 
             col1, col2 = st.columns(2)
 
             with col1:
-                st.markdown('<div class="chart-card"><div class="chart-card-title">Export si Import servicii trimestrial (mil. USD)</div>', unsafe_allow_html=True)
+                st.markdown('<div class="chart-card"><div class="chart-card-title">Export si Import servicii trimestrial (mil. EUR)</div>', unsafe_allow_html=True)
                 fig_s1 = go.Figure()
                 fig_s1.add_trace(go.Bar(
                     name="Import servicii", x=LABELS_S,
-                    y=df_serv["import_servicii_mil_usd"].tolist(),
+                    y=df_serv["import_servicii_mil_eur"].tolist(),
                     marker_color="#993556", opacity=0.75,
                     hovertemplate="<b>%{x}</b> Import: %{y:,.2f} mil.<extra></extra>"))
                 fig_s1.add_trace(go.Bar(
                     name="Export servicii", x=LABELS_S,
-                    y=df_serv["export_servicii_mil_usd"].tolist(),
+                    y=df_serv["export_servicii_mil_eur"].tolist(),
                     marker_color="#534AB7", opacity=0.90,
                     hovertemplate="<b>%{x}</b> Export: %{y:,.2f} mil.<extra></extra>"))
                 fig_s1.update_layout(**{**_layout_s(), "barmode": "group",
                     "legend": dict(orientation="h", y=1.05, x=0, font=dict(size=10),
                                    bgcolor="rgba(0,0,0,0)")})
                 st.plotly_chart(fig_s1, use_container_width=True, config={"displayModeBar": False})
-                # st.markdown('<div class="chart-source">Sursa: Date_Servicii.xlsx — Imp_Exp_Servicii</div></div>', unsafe_allow_html=True)
+                # st.markdown(f'<div class="chart-source">Sursa: {sursa_s}</div></div>', unsafe_allow_html=True)
 
             with col2:
-                st.markdown('<div class="chart-card"><div class="chart-card-title">Sold comercial servicii trimestrial (mil. USD)</div>', unsafe_allow_html=True)
-                sold_vals = df_serv["sold_servicii_mil_usd"].tolist()
+                st.markdown('<div class="chart-card"><div class="chart-card-title">Sold comercial servicii trimestrial (mil. EUR)</div>', unsafe_allow_html=True)
+                sold_vals = df_serv["sold_servicii_mil_eur"].tolist()
                 colors_sold_s = ["#1D9E75" if v >= 0 else "#E24B4A" for v in sold_vals]
                 fig_s2 = go.Figure(go.Bar(
                     x=LABELS_S, y=sold_vals,
                     marker_color=colors_sold_s, opacity=0.85,
-                    hovertemplate="<b>%{x}</b>: %{y:+,.2f} mil. USD<extra></extra>"))
+                    hovertemplate="<b>%{x}</b>: %{y:+,.2f} mil. EUR<extra></extra>"))
                 fig_s2.add_hline(y=0, line_color="#444441", line_width=1)
                 fig_s2.update_layout(**{**_layout_s(), "showlegend": False})
                 st.plotly_chart(fig_s2, use_container_width=True, config={"displayModeBar": False})
-                # st.markdown('<div class="chart-source">Sursa: Date_Servicii.xlsx — Imp_Exp_Servicii</div></div>', unsafe_allow_html=True)
+                # st.markdown(f'<div class="chart-source">Sursa: {sursa_s}</div></div>', unsafe_allow_html=True)
 
-            st.markdown('<div class="chart-card"><div class="chart-card-title">Export si Import servicii, total anual (mil. USD)</div>', unsafe_allow_html=True)
+            st.markdown('<div class="chart-card"><div class="chart-card-title">Export și import servicii, perioade selectate (mil. EUR)</div>', unsafe_allow_html=True)
             df_anual = df_serv.groupby("an").agg(
-                export_total=("export_servicii_mil_usd", "sum"),
-                import_total=("import_servicii_mil_usd", "sum"),
-                sold_total=("sold_servicii_mil_usd", "sum"),
+                export_total=("export_servicii_mil_eur", "sum"),
+                import_total=("import_servicii_mil_eur", "sum"),
+                sold_total=("sold_servicii_mil_eur", "sum"),
+                n_trimestre=("trim_nr", "nunique"),
             ).reset_index()
-            ani_str = [str(int(a)) for a in df_anual["an"]]
+            ani_str = [f"{int(r.an)} ({r.n_trimestre}T)" for r in df_anual.itertuples()]
 
             fig_s3 = go.Figure()
             fig_s3.add_trace(go.Bar(name="Import servicii", x=ani_str,
@@ -1002,55 +1028,118 @@ def render():
                             bgcolor="rgba(0,0,0,0)"),
                 xaxis=dict(showgrid=False, linecolor="#e8e4dc", tickfont=dict(size=10)),
                 yaxis=dict(gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False,
-                           title="mil. USD"),
+                           title="mil. EUR"),
                 yaxis2=dict(overlaying="y", side="right", tickfont=dict(size=9),
-                            title="Sold (mil. USD)", showgrid=False, zeroline=True,
+                            title="Sold (mil. EUR)", showgrid=False, zeroline=True,
                             zerolinecolor="#e8e4dc", zerolinewidth=1),
             )
             st.plotly_chart(fig_s3, use_container_width=True, config={"displayModeBar": False})
-            st.markdown('<div class="chart-source">Sursa: Date_Servicii.xlsx — agregat anual</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="chart-source">Sursa: {sursa_s} — agregare pe perioade selectate</div></div>', unsafe_allow_html=True)
 
-            # Comparatie bunuri vs servicii (bunuri din BNS API)
-            if not df_total.empty and "an" in df_total.columns:
-                st.markdown('<div class="chart-card"><div class="chart-card-title">Structura export: Bunuri vs Servicii — total anual (mil. USD)</div>', unsafe_allow_html=True)
-                bunuri_anual = df_total.groupby("an").agg(
-                    export_bunuri=("export_mil_usd", "sum"),
-                    import_bunuri=("import_mil_usd", "sum"),
-                ).reset_index()
-                bunuri_anual["an"] = bunuri_anual["an"].astype(int)
-                df_anual["an_int"] = df_anual["an"].astype(int)
-                merged = bunuri_anual.merge(
-                    df_anual[["an_int","export_total","import_total"]].rename(
-                        columns={"an_int": "an"}),
-                    on="an", how="inner"
+            # ── Bunuri vs Servicii ──────────────────────
+            comun = df_serv.dropna(
+                subset=["export_bunuri_mil_eur"]
+            )
+            if not comun.empty:
+                merged = (
+                    comun.groupby("an")
+                    .agg(
+                        export_bunuri=(
+                            "export_bunuri_mil_eur", "sum"
+                        ),
+                        export_total=(
+                            "export_servicii_mil_eur", "sum"
+                        ),
+                        n_trimestre=(
+                            "trim_nr", "nunique"
+                        )
+                    )
+                    .reset_index()
                 )
-                ani_m = [str(a) for a in merged["an"]]
+                ani_m = [
+                    f"{int(r.an)} ({r.n_trimestre}T)"
+                    for r in merged.itertuples()
+                ]
+                st.markdown("<div style='height:20px'></div>",
+                            unsafe_allow_html=True)
+
+                st.markdown(
+                    '<div class="chart-card">'
+                    '<div class="chart-card-title">'
+                    'Bunuri și Servicii (mil. EUR)'
+                    '</div>',
+                    unsafe_allow_html=True
+                )
+
                 fig_s4 = go.Figure()
-                fig_s4.add_trace(go.Bar(name="Export bunuri", x=ani_m,
-                    y=merged["export_bunuri"].tolist(),
-                    marker_color="#185FA5", opacity=0.85,
-                    hovertemplate="<b>%{x}</b> Bunuri: %{y:,.2f} mil.<extra></extra>"))
-                fig_s4.add_trace(go.Bar(name="Export servicii", x=ani_m,
-                    y=merged["export_total"].tolist(),
-                    marker_color="#534AB7", opacity=0.85,
-                    hovertemplate="<b>%{x}</b> Servicii: %{y:,.2f} mil.<extra></extra>"))
-                fig_s4.update_layout(
-                    height=280, paper_bgcolor="white", plot_bgcolor="white",
-                    font=dict(family="IBM Plex Sans", size=11, color="#444441"),
-                    margin=dict(l=10, r=10, t=10, b=10), barmode="stack",
-                    legend=dict(orientation="h", y=1.05, x=0, font=dict(size=10),
-                                bgcolor="rgba(0,0,0,0)"),
-                    xaxis=dict(showgrid=False, linecolor="#e8e4dc", tickfont=dict(size=10)),
-                    yaxis=dict(gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False,
-                               title="mil. USD"),
+
+                fig_s4.add_bar(
+                    name="Export bunuri",
+                    x=ani_m,
+                    y=merged.export_bunuri,
+                    marker_color="#185FA5",
+                    hovertemplate="%{y:,.1f} mil. EUR"
                 )
-                st.plotly_chart(fig_s4, use_container_width=True, config={"displayModeBar": False})
-                st.markdown('<div class="chart-source">Sursa: BNS (bunuri) + Date_Servicii.xlsx (servicii)</div></div>', unsafe_allow_html=True)
+
+                fig_s4.add_bar(
+                    name="Export servicii",
+                    x=ani_m,
+                    y=merged.export_total,
+                    marker_color="#534AB7",
+                    hovertemplate="%{y:,.1f} mil. EUR"
+                )
+
+                fig_s4.update_layout(**_layout_s())
+
+                fig_s4.update_layout(
+                    barmode="stack",
+                    height=400,
+                    title=None,
+                    margin=dict(
+                        l=50,
+                        r=25,
+                        t=65,
+                        b=70
+                    ),
+                    legend=dict(
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.05,
+                        xanchor="right",
+                        x=1
+                    ),
+                    bargap=0.20,
+                    hovermode="x unified"
+                )
+
+                fig_s4.update_xaxes(
+                    tickangle=0,
+                    automargin=True
+                )
+
+                fig_s4.update_yaxes(
+                    automargin=True,
+                    tickformat=",.0f"
+                )
+
+                st.plotly_chart(
+                    fig_s4,
+                    use_container_width=True,
+                    config={"displayModeBar": False}
+                )
+
+                st.markdown(
+                    '<div class="chart-source">'
+                    'Sursa: BNM'
+                    '</div></div>',
+                    unsafe_allow_html=True
+                )
 
             st.markdown('<div class="chart-card"><div class="chart-card-title">Date trimestriale complete</div>', unsafe_allow_html=True)
-            show_s = df_serv[["an","trimestru","export_servicii_mil_usd","import_servicii_mil_usd","sold_servicii_mil_usd"]].copy()
-            show_s.columns = ["An","Trimestru","Export servicii (mil. USD)","Import servicii (mil. USD)","Sold (mil. USD)"]
-            for col in ["Export servicii (mil. USD)","Import servicii (mil. USD)","Sold (mil. USD)"]:
+            show_s = df_serv[["an","trimestru","export_servicii_mil_eur","import_servicii_mil_eur","sold_servicii_mil_eur"]].copy()
+            show_s.columns = ["An","Trimestru","Export servicii (mil. EUR)","Import servicii (mil. EUR)","Sold (mil. EUR)"]
+            st.download_button("Descarcă CSV", show_s.to_csv(index=False, sep=";").encode("utf-8-sig"), "servicii_eur.csv", "text/csv", key="serv_csv")
+            for col in ["Export servicii (mil. EUR)","Import servicii (mil. EUR)","Sold (mil. EUR)"]:
                 show_s[col] = show_s[col].apply(lambda x: f"{x:,.2f}" if pd.notna(x) else "")
             st.dataframe(show_s, use_container_width=True, hide_index=True, height=350)
-            st.markdown('<div class="chart-source">Sursa: Date_Servicii.xlsx — Imp_Exp_Servicii</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="chart-source">Sursa: {sursa_s}</div></div>', unsafe_allow_html=True)

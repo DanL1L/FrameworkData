@@ -1,17 +1,29 @@
-
+import re
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
 
 from utils.state import page_header, kpi_card, kpi_row
 from utils.data_loader import sursa_badge
-from utils.api_bns import get_pib_sinteza
-from utils.api_bns_scraper import get_indicatori_cheie, get_inflatie_ytd
+from utils.api_bns import (
+    get_pib_sinteza,
+    get_ipc_mediu_anual,
+    get_inflatie_ytd, get_industrie_ytd
+)
+from utils.api_bns_scraper import get_indicatori_cheie
 from utils.api_comert_extern import get_comert_ext_bns, get_comert_ytd_bns
 from data.demo_data import (
     YEARS_STR, export_vals, import_vals,
     pib_real_growth, prog_years, prog_medd, prog_imf, prog_wb,
 )
+
+# Paleta comuna pentru toate graficele Plotly
+CHART_PRIMARY = "#185FA5"
+CHART_SECONDARY = "#378ADD"
+CHART_LIGHT = "#A8C9E8"
+CHART_GRID = "#E8EEF5"
+CHART_TEXT = "#444441"
+CHART_FILL = "rgba(24,95,165,0.08)"
 
 _SLOT_MAP = {
     "pib":                  0,   # PIB — crestere reala
@@ -82,11 +94,15 @@ def _is_pozitiv(valoare: str, slot: int) -> bool:
         return not regula
     return True       # valoare absoluta (ex: 2381 mii) → verde
 
+def _format_valoare(valoare):
+    """Inlocuieste virgula zecimala cu punct."""
+    return re.sub(r"(?<=\d),(?=\d)", ".", str(valoare))
+
 
 def render():
     page_header(
-        "Indicatorii MacroEconomici",
-        "Sumarul principalilor indicatori · Republica Moldova · 2019–2025",
+        "Indicatorii Macroeconomici",
+        "Sumarul principalilor indicatori · Republica Moldova",
         "BNS · BNM · Ministerul Finantelor",
         "blue"
     )
@@ -100,14 +116,19 @@ def render():
     # ── Date BNS  — Export/Import anual ──────────────────────────────
     res_ext   = get_comert_ext_bns()
     df_ext    = res_ext["data"]
-    df_total  = df_ext[df_ext["grupa"] == "Total"].dropna(subset=["export_mil_usd","import_mil_usd"]) if not df_ext.empty else df_ext
-    df_anual  = (
-        df_total.groupby("an")
-        .agg(export=("export_mil_usd","sum"), import_=("import_mil_usd","sum"),
-             n_luni=("luna_nr","count"))
-        .reset_index()
-        .sort_values("an")
-    ) if not df_total.empty else pd.DataFrame()
+    df_anual = pd.DataFrame()
+    if not df_ext.empty:
+        df_total = df_ext.loc[df_ext["grupa"] == "Total"].copy()
+        for col in ["an", "luna_nr", "export_mil_usd", "import_mil_usd"]:
+            df_total[col] = pd.to_numeric(df_total[col], errors="coerce")
+        df_total = df_total.dropna(subset=["an", "luna_nr", "export_mil_usd", "import_mil_usd"])
+        df_total = df_total.loc[df_total["an"].between(1900, 2100) & (df_total["an"] % 1 == 0) & df_total["luna_nr"].between(1, 12)].copy()
+        df_total["an"] = df_total["an"].astype(int)
+        df_anual = (df_total.groupby("an", as_index=False)
+            .agg(export=("export_mil_usd", "sum"),
+                 import_=("import_mil_usd", "sum"),
+                 n_luni=("luna_nr", "nunique"))
+            .sort_values("an").reset_index(drop=True))
 
     # ── Indicatori cheie  scraping  ─────────────────────────
     result_kpi  = get_indicatori_cheie()
@@ -116,6 +137,7 @@ def render():
 
     # ── Rata inflatiei YTD (ian-xxx / ian-xxx) de pe pagina dedicata IPC ──────
     res_inflatie = get_inflatie_ytd()
+    res_industrie = get_industrie_ytd()
 
     # st.markdown(sursa_badge(result_kpi), unsafe_allow_html=True)
     # if result_kpi.get("eroare"):
@@ -140,14 +162,14 @@ def render():
                 "pozitiv": _is_pozitiv(ind["valoare"], slot),
             }
 
-    # Suprascrie Rata inflatiei cu valoarea YTD (ian-xxx/ian-xxx) de pe pagina IPC
-    if res_inflatie["live"]:
-        grila[1] = {
-            "titlu":    "Rata inflatiei",
-            "valoare":  res_inflatie["valoare"],
-            "perioada": res_inflatie["perioada"],
-            "color":    _SLOT_COLOR[1],
-            "pozitiv":  _is_pozitiv(res_inflatie["valoare"], 1),
+    # Indicatorii cumulativi au prioritate; nu revenim la variatii lunare.
+    for slot, rezultat in [(1, res_inflatie), (2, res_industrie)]:
+        grila[slot] = {
+            "titlu": rezultat["titlu"],
+            "valoare": rezultat["valoare"],
+            "perioada": rezultat["perioada"],
+            "color": _SLOT_COLOR[slot],
+            "pozitiv": _is_pozitiv(rezultat["valoare"], slot) if rezultat["live"] else True,
         }
 
     # Suprascrie Export/Import cu date BNS YTD daca sunt disponibile
@@ -169,14 +191,14 @@ def render():
 
     # Fallback pentru slot-uri goale (indicatorul nu a fost scraped)
     _FALLBACK_SLOT = {
-        0: ("PIB",                "+2,4%",        "Anul 2025 / Anul 2024"),
-        1: ("Rata inflatiei",     "+1,8%",        "apr. 2026 / mar. 2026"),
+        0: ("PIB",                "+2.4%",        "Anul 2025 / Anul 2024"),
+        1: ("Rata inflatiei",     "+1.8%",        "apr. 2026 / mar. 2026"),
         2: ("Productia industr.", "N/A",          ""),
-        3: ("Productia agricola", "+8,5%",        "ian.-mar. 2026"),
-        4: ("Rata somajului",     "2,9%",         "Trim. IV 2025"),
+        3: ("Productia agricola", "+8.5%",        "ian.-mar. 2026"),
+        4: ("Rata somajului",     "2.9%",         "Trim. IV 2025"),
         5: ("Salariul mediu",     "16 355,1 lei", "Trim. IV 2025"),
-        6: ("Export",             "+10,2%",       "ian.-mar. 2026 / ian.-mar. 2025"),
-        7: ("Import",             "+12,7%",       "ian.-mar. 2026 / ian.-mar. 2025"),
+        6: ("Export",             "+10.2%",       "ian.-mar. 2026 / ian.-mar. 2025"),
+        7: ("Import",             "+12.7%",       "ian.-mar. 2026 / ian.-mar. 2025"),
     }
     for slot, (titlu, valoare, perioada) in _FALLBACK_SLOT.items():
         if grila[slot] is None:
@@ -189,10 +211,11 @@ def render():
             }
 
     # ── KPI row 1: PIB | Inflatie | Industrie | Agricultura ───────────────────
+    # ── KPI row 1: PIB | Inflatie | Industrie | Agricultura ──
     kpi_row([
         kpi_card(
             grila[i]["titlu"],
-            grila[i]["valoare"],
+            _format_valoare(grila[i]["valoare"]),
             "",
             grila[i]["perioada"],
             grila[i]["pozitiv"],
@@ -201,11 +224,11 @@ def render():
         for i in range(4)
     ])
 
-    # ── KPI row 2: Somaj | Salariu | Export | Import ──────────────────────────
+    # ── KPI row 2: Somaj | Salariu | Export | Import ──
     kpi_row([
         kpi_card(
             grila[i]["titlu"],
-            grila[i]["valoare"],
+            _format_valoare(grila[i]["valoare"]),
             "",
             grila[i]["perioada"],
             grila[i]["pozitiv"],
@@ -214,130 +237,146 @@ def render():
         for i in range(4, 8)
     ])
 
-    if df.empty:
-        st.warning("Date BNS TNA01 indisponibile.")
-        return
-
-    YEARS_BNS = [str(int(a)) for a in df["an"]]
+    YEARS_BNS = [str(int(a)) for a in df["an"]] if not df.empty else []
 
     def _layout(h=280):
         return dict(
             height=h, paper_bgcolor="white", plot_bgcolor="white",
-            font=dict(family="IBM Plex Sans", size=11, color="#444441"),
+            font=dict(family="IBM Plex Sans", size=11, color=CHART_TEXT),
             margin=dict(l=10, r=10, t=10, b=10), showlegend=False,
-            xaxis=dict(showgrid=False, linecolor="#e8e4dc", tickfont=dict(size=10)),
-            yaxis=dict(gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False),
+            xaxis=dict(type="category", showgrid=False, linecolor=CHART_GRID, tickfont=dict(size=10)),
+            yaxis=dict(gridcolor=CHART_GRID, tickfont=dict(size=10), zeroline=False),
         )
 
     # ── Grafice ───────────────────────────────────────────────────────────────
     col1, col2 = st.columns(2)
 
     with col1:
-        st.markdown('<div class="chart-card"><div class="chart-card-title">PIB preturi curente (mld. USD)</div>', unsafe_allow_html=True)
-        pib_mld_vals = (df["pib_mii_usd"] / 1_000_000).round(3).tolist()
-        colors_pib   = ["#185FA5"] * (len(pib_mld_vals) - 1) + ["#378ADD"]
-        fig1 = go.Figure(go.Bar(
-            x=YEARS_BNS, y=pib_mld_vals,
-            marker_color=colors_pib, opacity=0.88,
-            text=[f"{v:.2f}" for v in pib_mld_vals],
-            textposition="outside",
-            textfont=dict(size=9, color="#444441"),
-            hovertemplate="<b>%{x}</b>: %{y:.2f} mld. USD<extra></extra>",
-        ))
-        fig1.update_layout(**{**_layout(), "yaxis": dict(
-            gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False, title="mld. USD"
-        )})
-        st.plotly_chart(fig1, use_container_width=True, config={"displayModeBar": False})
-        # st.markdown(f'<div class="chart-source">Sursa: {sursa_lbl}</div></div>', unsafe_allow_html=True)
+        if df.empty:
+            st.warning("Date BNS TNA01 indisponibile.")
+        else:
+            st.markdown('<div class="chart-card"><div class="chart-card-title">PIB preturi curente (mld. USD)</div>', unsafe_allow_html=True)
+            pib_mld_vals = (df["pib_mii_usd"] / 1_000_000).round(3).tolist()
+            colors_pib = CHART_PRIMARY
+            fig1 = go.Figure(go.Bar(
+                x=YEARS_BNS, y=pib_mld_vals,
+                marker_color=colors_pib, opacity=0.88,
+                text=[f"{v:.2f}" for v in pib_mld_vals],
+                textposition="outside",
+                textfont=dict(size=9, color=CHART_TEXT),
+                hovertemplate="<b>%{x}</b>: %{y:.2f} mld. USD<extra></extra>",
+            ))
+            fig1.update_layout(**{**_layout(), "yaxis": dict(
+                gridcolor=CHART_GRID, tickfont=dict(size=10), zeroline=False, title="mld. USD"
+            )})
+            st.plotly_chart(fig1, use_container_width=True, config={"displayModeBar": False})
+            # st.markdown(f'<div class="chart-source">Sursa: {sursa_lbl}</div></div>', unsafe_allow_html=True)
 
     with col2:
-        st.markdown('<div class="chart-card"><div class="chart-card-title">PIB pe locuitor, preturi curente (USD)</div>', unsafe_allow_html=True)
-        pc_vals = df["pib_pc_usd"].tolist()
-        fig2 = go.Figure(go.Scatter(
-            x=YEARS_BNS, y=pc_vals,
-            mode="lines+markers",
-            line=dict(color="#185FA5", width=2.5),
-            marker=dict(size=6, color="#185FA5"),
-            fill="tozeroy", fillcolor="rgba(24,95,165,0.08)",
-            hovertemplate="<b>%{x}</b>: %{y:,.0f} USD<extra></extra>",
-        ))
-        fig2.update_layout(**{**_layout(), "yaxis": dict(
-            gridcolor="#f1efe8", tickfont=dict(size=10), zeroline=False, title="USD"
-        )})
-        st.plotly_chart(fig2, use_container_width=True, config={"displayModeBar": False})
-        # st.markdown(f'<div class="chart-source">Sursa: {sursa_lbl}</div></div>', unsafe_allow_html=True)
+        if df.empty:
+            st.warning("Date BNS TNA01 indisponibile.")
+        else:
+            st.markdown('<div class="chart-card"><div class="chart-card-title">PIB pe locuitor, preturi curente (USD)</div>', unsafe_allow_html=True)
+            pc_vals = df["pib_pc_usd"].tolist()
+            fig2 = go.Figure(go.Scatter(
+                x=YEARS_BNS, y=pc_vals,
+                mode="lines+markers",
+                line=dict(color=CHART_PRIMARY, width=2.5),
+                marker=dict(size=6, color=CHART_PRIMARY),
+                fill="tozeroy", fillcolor=CHART_FILL,
+                hovertemplate="<b>%{x}</b>: %{y:,.0f} USD<extra></extra>",
+            ))
+            fig2.update_layout(**{**_layout(), "yaxis": dict(
+                gridcolor=CHART_GRID, tickfont=dict(size=10), zeroline=False, title="USD"
+            )})
+            st.plotly_chart(fig2, use_container_width=True, config={"displayModeBar": False})
+            # st.markdown(f'<div class="chart-source">Sursa: {sursa_lbl}</div></div>', unsafe_allow_html=True)
 
     col3, col4 = st.columns(2)
 
     with col3:
-        st.markdown('<div class="chart-card"><div class="chart-card-title">IPC mediu anual (%)</div>', unsafe_allow_html=True)
-        ipc_vals   = (df["ipc_mediu"] - 100).tolist()
-        colors_ipc = [
-            "#1D9E75" if v > 120 else
-            "#1D9E75" if v > 110 else
-            "#1D9E75" if v > 105 else
-            "#1D9E75"
-            for v in ipc_vals
-        ]
-        fig3 = go.Figure(go.Bar(
-            x=YEARS_BNS, y=ipc_vals,
-            marker_color=colors_ipc, opacity=0.88,
-            text=[f"{v:.2f}%" for v in ipc_vals],
-            textposition="outside",
-            textfont=dict(size=9, color="#444441"),
-            hovertemplate="<b>%{x}</b>: IPC %{y:.2f}%<extra></extra>",
-        ))
-        fig3.update_layout(**{**_layout(), "yaxis": dict(
-            gridcolor="#f1efe8", tickfont=dict(size=10),
-            title="%", range=[0, max(ipc_vals) * 1.15]
-        )})
-        st.plotly_chart(fig3, use_container_width=True, config={"displayModeBar": False})
-        # st.markdown(f'<div class="chart-source">Sursa: {sursa_lbl}</div></div>', unsafe_allow_html=True)
+        @st.fragment(run_every="3600s")
+        def render_ipc_anual():
+            st.markdown(
+                '<div class="chart-card"><div class="chart-card-title">'
+                'IPC mediu anual (%)</div>', unsafe_allow_html=True
+            )
+            res_ipc = get_ipc_mediu_anual(an_start=2019)
+            df_ipc = res_ipc["data"]
+
+            if df_ipc.empty:
+                st.warning("Datele IPC sunt temporar indisponibile.")
+                st.caption(res_ipc.get("eroare") or "")
+            else:
+                df_ipc = df_ipc.sort_values("an")
+                ani_ipc = df_ipc["an"].astype(str).tolist()
+                ipc_vals = df_ipc["inflatie_medie"].tolist()
+                fig3 = go.Figure(go.Bar(
+                    x=ani_ipc, y=ipc_vals,
+                    marker_color=CHART_PRIMARY, opacity=0.88,
+                    text=[f"{v:.2f}%" for v in ipc_vals],
+                    textposition="outside",
+                    textfont=dict(size=9, color=CHART_TEXT),
+                    hovertemplate="<b>%{x}</b>: %{y:.2f}%<extra></extra>",
+                ))
+                fig3.update_layout(**{**_layout(), "yaxis": dict(
+                    gridcolor=CHART_GRID, tickfont=dict(size=10),
+                    title="%", zeroline=True,
+                    range=[min(0, min(ipc_vals)*1.2), max(1, max(ipc_vals)*1.2)]
+                )})
+                st.plotly_chart(fig3, use_container_width=True,
+                                config={"displayModeBar": False}, key="ipc_anual_bns")
+                st.caption(f"Sursa: {res_ipc.get('sursa', 'BNS')} · Preluat: {res_ipc.get('ts', '')}")
+            st.markdown('</div>', unsafe_allow_html=True)
+
+        render_ipc_anual()
 
     with col4:
-        st.markdown('<div class="chart-card"><div class="chart-card-title">Export vs Import (mil. EUR)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="chart-card"><div class="chart-card-title">Export și Import (mil. USD)</div>', unsafe_allow_html=True)
         fig4 = go.Figure()
         if not df_anual.empty:
-            ani_str   = df_anual["an"].astype(str).tolist()
-            exp_list  = df_anual["export"].tolist()
-            imp_list  = df_anual["import_"].tolist()
-            # Anul curent cu date partiale — bara hasurata
-            n_luni_last = int(df_anual["n_luni"].iloc[-1])
-            marker_opacity_exp = [0.85] * (len(ani_str) - 1) + [0.45 if n_luni_last < 12 else 0.85]
-            marker_opacity_imp = [0.70] * (len(ani_str) - 1) + [0.35 if n_luni_last < 12 else 0.70]
-            fig4.add_trace(go.Bar(
-                name="Export", x=ani_str, y=exp_list,
-                marker_color="#1D9E75",
-                marker_opacity=marker_opacity_exp,
-                hovertemplate="Export <b>%{x}</b>: %{y:,.0f} mil. EUR<extra></extra>",
-            ))
-            fig4.add_trace(go.Bar(
-                name="Import", x=ani_str, y=imp_list,
-                marker_color="#E24B4A",
-                marker_opacity=marker_opacity_imp,
-                hovertemplate="Import <b>%{x}</b>: %{y:,.0f} mil. EUR<extra></extra>",
-            ))
-            if n_luni_last < 12:
-                fig4.add_annotation(
-                    x=ani_str[-1], y=0, yref="paper",
-                    text=f"*{n_luni_last} luni", showarrow=False,
-                    font=dict(size=9, color="#888780"), yanchor="bottom",
-                )
-            ext_ts = res_ext.get("ts", "")
+            ani_str = df_anual["an"].astype(int).astype(str).tolist()
+            exp_list = df_anual["export"].tolist()
+            imp_list = df_anual["import_"].tolist()
+            luni = df_anual["n_luni"].tolist()
+            # Pozitii numerice explicite: evita interpretarea anilor ca date.
+            pozitii = list(range(len(ani_str)))
+            for nume, valori, culoare in [
+                ("Export", exp_list, CHART_PRIMARY),
+                ("Import", imp_list, CHART_SECONDARY),
+            ]:
+                fig4.add_trace(go.Bar(
+                    name=nume, x=pozitii, y=valori,
+                    customdata=ani_str,
+                    marker_color=culoare,
+                    marker_opacity=[0.45 if n < 12 else 0.88 for n in luni],
+                    hovertemplate=nume + " <b>%{customdata}</b>: %{y:,.0f} mil. USD<extra></extra>",
+                ))
+            etichete = [f"{an}*" if n < 12 else an for an, n in zip(ani_str, luni)]
         else:
-            fig4.add_trace(go.Bar(name="Export", x=YEARS_STR, y=export_vals,
-                                  marker_color="#1D9E75", opacity=0.85))
-            fig4.add_trace(go.Bar(name="Import", x=YEARS_STR, y=import_vals,
-                                  marker_color="#E24B4A", opacity=0.70))
-            ext_ts = "demo"
+            ani_str = [str(an) for an in YEARS_STR]
+            pozitii = list(range(len(ani_str)))
+            etichete = ani_str
+            luni = []
+            fig4.add_trace(go.Bar(name="Export", x=pozitii, y=export_vals,
+                                  customdata=ani_str, marker_color=CHART_PRIMARY,
+                                  hovertemplate="Export %{customdata}: %{y:,.0f}<extra></extra>"))
+            fig4.add_trace(go.Bar(name="Import", x=pozitii, y=import_vals,
+                                  customdata=ani_str, marker_color=CHART_SECONDARY,
+                                  hovertemplate="Import %{customdata}: %{y:,.0f}<extra></extra>"))
         fig4.update_layout(**{
             **_layout(),
-            "barmode": "group",
+            "barmode": "group", "bargap": 0.25, "bargroupgap": 0.08,
             "showlegend": True,
-            "legend": dict(orientation="h", y=1.05, x=0,
-                           font=dict(size=10), bgcolor="rgba(0,0,0,0)"),
+            "xaxis": dict(type="linear", tickmode="array", tickvals=pozitii,
+                          ticktext=etichete, range=[-0.6, len(pozitii)-0.4],
+                          showgrid=False, linecolor=CHART_GRID, tickfont=dict(size=10)),
+            "yaxis": dict(gridcolor=CHART_GRID, rangemode="tozero", zeroline=False),
+            "legend": dict(orientation="h", y=1.05, x=0, font=dict(size=10)),
         })
-        st.plotly_chart(fig4, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig4, use_container_width=True,
+                        config={"displayModeBar": False}, key="chart_comert_anual")
+        st.markdown('</div>', unsafe_allow_html=True)
     st.markdown("---")
     ts_scraper = result_kpi.get("ts", "")
     live_str   = "live" if kpi_live else "fallback"

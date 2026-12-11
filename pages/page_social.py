@@ -7,6 +7,7 @@ Date anuale:       BNS API via utils/api_social.py
   - Populatie ocupata pe gen (barbati/femei/total): saved query ef9f71d7-a859-4d5d-9c03-1cf128ff9616
 """
 
+
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
